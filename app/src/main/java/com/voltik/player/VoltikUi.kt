@@ -8,6 +8,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -414,6 +415,10 @@ fun VoltikApp(
             controlsVisible = false
         }
     }
+    val visualWidth by animateFloatAsState(
+        targetValue = if (wide && controlsVisible) .61f else 1f,
+        animationSpec = tween(350), label = "visual-width"
+    )
     Box(
         Modifier.weight(1f).fillMaxWidth().testTag("visual-surface")
             .pointerInput(Unit) {
@@ -437,7 +442,7 @@ fun VoltikApp(
                 }
             }
     ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(if (wide && controlsVisible) .61f else 1f).padding(if (wide) 12.dp else 24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(visualWidth).padding(if (wide) 12.dp else 24.dp), contentAlignment = Alignment.Center) {
             if (visualState?.activePresetId != null && projectMContent != null) projectMContent()
             else VoltikVisualizer(player.audioLevel, player.playing)
         }

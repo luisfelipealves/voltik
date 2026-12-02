@@ -17,6 +17,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onClick
@@ -97,7 +100,8 @@ fun VoltikApp(
     keepAwake: Boolean, scanning: Boolean, message: String?, actions: UiActions,
     visualState: VisualUiState? = null,
     visualActions: VisualUiActions? = null,
-    projectMContent: (@Composable () -> Unit)? = null
+    projectMContent: (@Composable () -> Unit)? = null,
+    openPlayerRequest: Int = 0
 ) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var albumId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -106,6 +110,11 @@ fun VoltikApp(
     var showPlayer by rememberSaveable { mutableStateOf(false) }
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    val configuration = LocalConfiguration.current
+    val wide = configuration.screenWidthDp >= 600 && configuration.screenWidthDp > configuration.screenHeightDp
+    LaunchedEffect(openPlayerRequest) {
+        if (openPlayerRequest > 0 && player.title.isNotBlank()) showPlayer = true
+    }
     val selectedAlbum = albums.firstOrNull { it.id == albumId }
     BackHandler(enabled = showPlayer || settings || albumId != null || artist != null || searchVisible) {
         when {
@@ -126,15 +135,15 @@ fun VoltikApp(
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Ink, surface = Panel, onSurface = Color.White)) {
         Column(Modifier.fillMaxSize().background(Ink).statusBarsPadding().navigationBarsPadding()) {
             when {
-                showPlayer -> PlayerScreen(player, { showPlayer = false }, actions, visualState, visualActions, projectMContent)
-                settings -> SettingsScreen(folders, keepAwake, scanning, message, { settings = false }, actions)
-                selectedAlbum != null -> AlbumScreen(selectedAlbum, { albumId = null }, playAndOpen)
-                artist != null -> ArtistScreen(artist!!, filtered.filter { !it.isCompilation && it.artist == artist }, { artist = null }, { albumId = it }, actions.loadArtwork)
+                showPlayer -> PlayerScreen(player, { showPlayer = false }, actions, visualState, visualActions, projectMContent, wide)
+                settings -> SettingsScreen(folders, keepAwake, scanning, message, { settings = false }, actions, wide)
+                selectedAlbum != null -> AlbumScreen(selectedAlbum, { albumId = null }, playAndOpen, wide)
+                artist != null -> ArtistScreen(artist!!, filtered.filter { !it.isCompilation && it.artist == artist }, { artist = null }, { albumId = it }, actions.loadArtwork, wide)
                 else -> {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("VOLTIK", color = Accent, letterSpacing = 2.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         TextButton(onClick = { searchVisible = !searchVisible; if (!searchVisible) query = "" }) { Text(if (searchVisible) "Fechar busca" else "Buscar") }
-                        TextButton(onClick = { settings = true }) { Text("Ajustes") }
+                        TextButton(onClick = { settings = true }, modifier = Modifier.testTag("settings-button")) { Text("Ajustes") }
                     }
                     Text("Biblioteca", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Color.White, style = MaterialTheme.typography.headlineMedium)
                     if (searchVisible) {
@@ -154,7 +163,7 @@ fun VoltikApp(
                             SearchResults(filtered, query, { albumId = it }, playAndOpen)
                         } else when (tab) {
                             0 -> AlbumGrid(filtered, { albumId = it }, actions.loadArtwork)
-                            1 -> ArtistList(filtered.filterNot { it.isCompilation }.map { it.artist }.distinct().sortedBy { it.lowercase() }, { artist = it })
+                            1 -> ArtistList(filtered.filterNot { it.isCompilation }.map { it.artist }.distinct().sortedBy { it.lowercase() }, { artist = it }, wide)
                             else -> AlbumGrid(filtered.filter { it.isCompilation }, { albumId = it }, actions.loadArtwork)
                         }
                     }
@@ -221,23 +230,70 @@ fun VoltikApp(
     }
 }
 
-@Composable private fun ArtistList(artists: List<String>, onOpen: (String) -> Unit) {
+@Composable private fun ArtistList(artists: List<String>, onOpen: (String) -> Unit, wide: Boolean = false) {
     if (artists.isEmpty()) { Text("Nenhum artista encontrado.", Modifier.padding(24.dp), color = Secondary); return }
+    if (wide) {
+        LazyVerticalGrid(columns = GridCells.Adaptive(240.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            items(artists.size) { index ->
+                Row(Modifier.fillMaxWidth().clickable { onOpen(artists[index]) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(artists[index], Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("›", color = Accent)
+                }
+                HorizontalDivider(color = Border)
+            }
+        }
+        return
+    }
     LazyColumn(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
         items(artists) { artist -> Row(Modifier.fillMaxWidth().clickable { onOpen(artist) }.padding(vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) { Text(artist, Modifier.weight(1f), color = Color.White); Text("›", color = Accent) }; HorizontalDivider(color = Border) }
     }
 }
 
-@Composable private fun ColumnScope.ArtistScreen(artist: String, albums: List<UiAlbum>, back: () -> Unit, onOpen: (String) -> Unit, loadArtwork: suspend (List<String>) -> ByteArray?) {
+@Composable private fun ColumnScope.ArtistScreen(artist: String, albums: List<UiAlbum>, back: () -> Unit, onOpen: (String) -> Unit, loadArtwork: suspend (List<String>) -> ByteArray?, wide: Boolean) {
     Header("Artista", back)
-    Text(artist, Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Color.White, style = MaterialTheme.typography.headlineMedium)
-    Text("Álbuns", Modifier.padding(horizontal = 20.dp), color = Secondary)
-    Box(Modifier.weight(1f)) { AlbumGrid(albums, onOpen, loadArtwork) }
+    if (wide) {
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.width(220.dp).padding(horizontal = 20.dp)) {
+                Text(artist, color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                Text("Álbuns", color = Secondary)
+            }
+            Box(Modifier.weight(1f)) { AlbumGrid(albums, onOpen, loadArtwork) }
+        }
+    } else {
+        Text(artist, Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Color.White, style = MaterialTheme.typography.headlineMedium)
+        Text("Álbuns", Modifier.padding(horizontal = 20.dp), color = Secondary)
+        Box(Modifier.weight(1f)) { AlbumGrid(albums, onOpen, loadArtwork) }
+    }
 }
 
-@Composable private fun ColumnScope.AlbumScreen(album: UiAlbum, back: () -> Unit, actions: UiActions) {
+@Composable private fun ColumnScope.AlbumScreen(album: UiAlbum, back: () -> Unit, actions: UiActions, wide: Boolean) {
     var menu by remember { mutableStateOf(false) }
     Header("Álbum", back)
+    if (wide) {
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(.4f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Cover(album.title, Modifier.size(112.dp).testTag("landscape-album-art"), album, actions.loadArtwork)
+                Text(album.title, color = Color.White, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(album.artist, color = Secondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${album.songs.size} músicas", Modifier.weight(1f), color = Secondary)
+                    Box {
+                        TextButton(onClick = { menu = true }) { Text("⋮", fontSize = 22.sp) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text(if (album.isCompilation) "Desmarcar coletânea" else "Marcar como coletânea") }, onClick = { actions.setCompilation(album.id, !album.isCompilation); menu = false })
+                            DropdownMenuItem(text = { Text("Usar classificação automática") }, onClick = { actions.setCompilation(album.id, null); menu = false })
+                        }
+                    }
+                }
+                Button(onClick = { actions.playSong(album, 0) }, enabled = album.songs.isNotEmpty(), modifier = Modifier.testTag("album-play")) { Text("▶  Reproduzir álbum") }
+            }
+            Column(Modifier.weight(.6f).fillMaxHeight().testTag("landscape-album-tracks")) {
+                Text("Músicas", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                AlbumTracks(album, actions, Modifier.weight(1f))
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(album.title, Modifier.size(112.dp), album, actions.loadArtwork)
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
@@ -255,7 +311,11 @@ fun VoltikApp(
     }
     Button(onClick = { actions.playSong(album, 0) }, enabled = album.songs.isNotEmpty(), modifier = Modifier.testTag("album-play").padding(horizontal = 20.dp)) { Text("▶  Reproduzir álbum") }
     Text("Músicas", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Color.White, style = MaterialTheme.typography.titleMedium)
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 20.dp)) {
+    AlbumTracks(album, actions, Modifier.weight(1f))
+}
+
+@Composable private fun AlbumTracks(album: UiAlbum, actions: UiActions, modifier: Modifier = Modifier) {
+    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = 20.dp)) {
         items(album.songs.size) { index ->
             val song = album.songs[index]
             Row(Modifier.fillMaxWidth().testTag("track-$index").clickable { actions.playSong(album, index) }.padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -285,8 +345,34 @@ fun VoltikApp(
     }
 }
 
-@Composable private fun ColumnScope.SettingsScreen(folders: List<UiFolder>, keepAwake: Boolean, scanning: Boolean, message: String?, back: () -> Unit, actions: UiActions) {
+@Composable private fun ColumnScope.SettingsScreen(folders: List<UiFolder>, keepAwake: Boolean, scanning: Boolean, message: String?, back: () -> Unit, actions: UiActions, wide: Boolean) {
     Header("Configurações", back)
+    if (wide) {
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxHeight().testTag("landscape-settings-folders"), contentPadding = PaddingValues(start = 20.dp, end = 8.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { Text("Pastas de música", color = Color.White, style = MaterialTheme.typography.titleLarge) }
+                item { Text("Escolha uma ou mais pastas para montar sua biblioteca.", color = Secondary) }
+                items(folders, key = { it.uri }) { folder ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(folder.label, Modifier.weight(1f), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { actions.removeFolder(folder.uri) }) { Text("Remover") }
+                    }
+                    HorizontalDivider(color = Border)
+                }
+                item { OutlinedButton(onClick = actions.addFolder) { Text("Adicionar pasta") } }
+                item { OutlinedButton(onClick = actions.refresh, enabled = !scanning && folders.isNotEmpty()) { Text(if (scanning) "Atualizando…" else "Atualizar biblioteca") } }
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().testTag("landscape-settings-options").verticalScroll(rememberScrollState()).padding(end = 20.dp, bottom = 16.dp)) {
+                Text("Reprodução", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Manter tela acesa", color = Color.White); Text("Enquanto o app estiver aberto", color = Secondary, style = MaterialTheme.typography.bodySmall) }
+                    Switch(checked = keepAwake, onCheckedChange = actions.setKeepAwake)
+                }
+            }
+        }
+        return
+    }
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text("Pastas de música", color = Color.White, style = MaterialTheme.typography.titleLarge) }
         item { Text("Escolha uma ou mais pastas para montar sua biblioteca.", color = Secondary) }
@@ -308,7 +394,7 @@ fun VoltikApp(
     }
 }
 
-@Composable private fun ColumnScope.PlayerScreen(player: UiPlayer, back: () -> Unit, actions: UiActions, visualState: VisualUiState?, visualActions: VisualUiActions?, projectMContent: (@Composable () -> Unit)?) {
+@Composable private fun ColumnScope.PlayerScreen(player: UiPlayer, back: () -> Unit, actions: UiActions, visualState: VisualUiState?, visualActions: VisualUiActions?, projectMContent: (@Composable () -> Unit)?, wide: Boolean) {
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionEpoch by remember { mutableIntStateOf(0) }
     var fingerDown by remember { mutableStateOf(false) }
@@ -351,39 +437,54 @@ fun VoltikApp(
                 }
             }
     ) {
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(if (wide && controlsVisible) .61f else 1f).padding(if (wide) 12.dp else 24.dp), contentAlignment = Alignment.Center) {
             if (visualState?.activePresetId != null && projectMContent != null) projectMContent()
             else VoltikVisualizer(player.audioLevel, player.playing)
         }
+        if (wide) {
+            HideablePlayerOverlay(visible = controlsVisible, modifier = Modifier.align(Alignment.CenterEnd)) {
+                Column(Modifier.fillMaxWidth(.39f).fillMaxHeight().background(Ink.copy(alpha = .94f)).verticalScroll(rememberScrollState()).testTag("landscape-player-panel")) {
+                    PlayerHeader(back, visualState, visualActions, projectMContent == null) { visualDialogOpen = it }
+                    PlayerDetails(player, actions, Modifier.padding(horizontal = 16.dp), compact = true)
+                }
+            }
+        } else {
         HideablePlayerOverlay(
             visible = controlsVisible,
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Column(Modifier.fillMaxWidth().background(Ink.copy(alpha = 0.94f))) {
-                Header("Tocando agora", back, Modifier.testTag("player-screen"))
-                if (visualState != null && visualActions != null) VisualPicker(visualState, visualActions) { visualDialogOpen = it }
-                if (!visualState?.message.isNullOrBlank()) Text(visualState!!.message!!, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 20.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                if (visualState?.activePresetId != null && projectMContent == null) Text("Visual importado indisponível; exibindo Órbita Voltik.", Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 20.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            }
+            Column(Modifier.fillMaxWidth().background(Ink.copy(alpha = 0.94f))) { PlayerHeader(back, visualState, visualActions, projectMContent == null) { visualDialogOpen = it } }
         }
         HideablePlayerOverlay(
             visible = controlsVisible,
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-    Column(Modifier.fillMaxWidth().background(Ink.copy(alpha = 0.94f)).padding(horizontal = 24.dp)) {
+            PlayerDetails(player, actions, Modifier.fillMaxWidth().background(Ink.copy(alpha = 0.94f)).padding(horizontal = 24.dp))
+        }
+        }
+    }
+}
+
+@Composable private fun PlayerHeader(back: () -> Unit, visualState: VisualUiState?, visualActions: VisualUiActions?, importedUnavailable: Boolean, dialog: (Boolean) -> Unit) {
+    Header("Tocando agora", back, Modifier.testTag("player-screen"))
+    if (visualState != null && visualActions != null) VisualPicker(visualState, visualActions, dialog)
+    if (!visualState?.message.isNullOrBlank()) Text(visualState!!.message!!, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 20.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    if (visualState?.activePresetId != null && importedUnavailable) Text("Visual importado indisponível; exibindo Órbita Voltik.", Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 20.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable private fun PlayerDetails(player: UiPlayer, actions: UiActions, modifier: Modifier = Modifier, compact: Boolean = false) {
+    Column(modifier) {
         Text(player.title.ifBlank { "Nenhuma música" }, color = Color.White, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(player.artist, color = Secondary)
         val duration = player.durationMs.coerceAtLeast(0)
         Slider(value = if (duration > 0) (player.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f, onValueChange = { actions.seekTo((it * duration).toLong()) }, enabled = duration > 0)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(formatTime(player.positionMs), color = Secondary, style = MaterialTheme.typography.bodySmall); Text(formatTime(duration), color = Secondary, style = MaterialTheme.typography.bodySmall) }
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 2.dp else 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = actions.toggleShuffle, modifier = Modifier.semantics { contentDescription = if (player.shuffle) "Desativar aleatório" else "Ativar aleatório" }) { Text("⤨", color = if (player.shuffle) Accent else Secondary, fontSize = 22.sp) }
             IconButton(onClick = actions.previous, modifier = Modifier.semantics { contentDescription = "Faixa anterior" }) { Text("⏮", color = Color.White, fontSize = 20.sp) }
             IconButton(onClick = actions.togglePlay, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(50)).background(Accent).semantics { contentDescription = if (player.playing) "Pausar" else "Tocar" }) { Text(if (player.playing) "Ⅱ" else "▶", color = Ink, fontSize = 22.sp) }
             IconButton(onClick = actions.next, modifier = Modifier.semantics { contentDescription = "Próxima faixa" }) { Text("⏭", color = Color.White, fontSize = 20.sp) }
             IconButton(onClick = actions.cycleRepeat, modifier = Modifier.semantics { contentDescription = when (player.repeatMode) { 1 -> "Repetindo faixa"; 2 -> "Repetindo álbum"; else -> "Repetição desligada" } }) { Text(if (player.repeatMode == 1) "↻¹" else "↻", color = if (player.repeatMode != 0) Accent else Secondary, fontSize = 22.sp) }
-        }
-    }
         }
     }
 }

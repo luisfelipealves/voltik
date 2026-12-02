@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.voltik.player.ui.UiActions
 import com.voltik.player.ui.UiAlbum
@@ -61,5 +62,17 @@ class VoltikNavigationTest {
         compose.onNodeWithTag("track-1").assertExists().performClick()
         compose.runOnIdle { assertEquals("album-test" to 1, selected) }
         compose.onNodeWithTag("player-screen").assertIsDisplayed()
+    }
+
+    @Test fun notificationNavigationShowsExistingTrackWithoutStartingPlayback() {
+        val request = mutableIntStateOf(0)
+        compose.setContent {
+            VoltikApp(listOf(album), listOf(UiFolder("content://folder", "Músicas")),
+                UiPlayer(title = "Primeira", artist = "Um artista"), false, false, null,
+                actions(), openPlayerRequest = request.intValue)
+        }
+        compose.runOnIdle { request.intValue++ }
+        compose.onNodeWithTag("player-screen").assertIsDisplayed()
+        compose.runOnIdle { assertNull(selected) }
     }
 }

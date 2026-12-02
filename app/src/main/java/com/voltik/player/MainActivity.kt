@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
+    companion object { const val ACTION_OPEN_PLAYER = "com.voltik.player.OPEN_PLAYER" }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var library: MusicLibrary
     private lateinit var playback: PlaybackController
@@ -51,6 +52,8 @@ class MainActivity : ComponentActivity() {
     private var startupCacheLoaded = false
     private val scanMutex = Mutex()
     private var activityActive = false
+    private var openPlayerRequest by mutableStateOf(0)
+    private var notificationOpenPending = false
     // Picker results are delivered before onResume. The result already initiates
     // a scan, or sets an actionable error; do not immediately overwrite either.
     private var pickerResultHandled = false
@@ -82,6 +85,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        notificationOpenPending = savedInstanceState == null && intent?.action == ACTION_OPEN_PLAYER
         library = MusicLibrary(applicationContext)
         playback = PlaybackController(applicationContext)
         milkdrop = MilkdropCoordinator(applicationContext, scope)
@@ -92,6 +96,7 @@ class MainActivity : ComponentActivity() {
             mediaPlayer = player
             player.addListener(listener)
             updatePlayer()
+            deliverNotificationNavigation()
             startTicker()
         }, onError = {
             playbackMessage = "Não foi possível iniciar o player. Feche e abra o app novamente."
@@ -174,9 +179,25 @@ class MainActivity : ComponentActivity() {
                     chooseVoltik = milkdrop::chooseVoltik,
                     choosePreset = milkdrop::choosePreset
                 ),
-                projectMContent = projectMContent
+                projectMContent = projectMContent,
+                openPlayerRequest = openPlayerRequest
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == ACTION_OPEN_PLAYER) {
+            notificationOpenPending = true
+            deliverNotificationNavigation()
+        }
+    }
+
+    private fun deliverNotificationNavigation() {
+        if (!notificationOpenPending || mediaPlayer == null) return
+        notificationOpenPending = false
+        if (playerState.title.isNotBlank()) openPlayerRequest++
     }
 
     override fun onResume() {

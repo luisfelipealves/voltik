@@ -114,6 +114,13 @@ class SafPlaybackFocusInstrumentedTest {
             }
             assertAdvances("Voltik service with PCM processor", { servicePlayer.get()!! }, serviceError)
             assertActiveMediaNotification()
+            compose.onNodeWithTag("player-screen").assertExists()
+            compose.onNodeWithText("‹ Voltar").performClick()
+            compose.onNodeWithTag("player-screen").assertDoesNotExist()
+            val mediaNotification = (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .activeNotifications.first { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Voltik SAF song" }
+            mediaNotification.notification.contentIntent.send()
+            compose.waitUntil(10_000) { compose.onNodeWithTag("player-screen").fetchSemanticsNodes().isNotEmpty() }
             verifyFocusReleasedAfterError(servicePlayer.get()!!, song.uri)
         } finally { instrumentation.runOnMainSync { controller.close() } }
     }
@@ -127,6 +134,7 @@ class SafPlaybackFocusInstrumentedTest {
             val n = record.notification
             n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Voltik SAF song" &&
                 n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) &&
+                n.contentIntent != null &&
                 (n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
         }
         while (SystemClock.elapsedRealtime() < until && !matches()) {

@@ -38,6 +38,16 @@ jobs:
         with:
           path: .debug-signing/debug.keystore
           key: voltik-debug-key-v2
+      - name: Restore original signing key from secret when configured
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VOLTIK_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p .debug-signing
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > .debug-signing/debug.keystore
+            chmod 600 .debug-signing/debug.keystore
+          fi
       - name: Verify existing debug signing identity
         shell: bash
         run: |

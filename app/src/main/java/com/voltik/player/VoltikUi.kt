@@ -142,7 +142,11 @@ fun VoltikApp(
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Ink, surface = Panel, onSurface = Color.White)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Ink).safeDrawingPadding()) {
             val wide = maxWidth >= 440.dp && maxWidth > maxHeight
-            CompositionLocalProvider(Landscape provides wide, ArtworkRevision provides artworkRevision) {
+            CompositionLocalProvider(
+                LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                Landscape provides wide,
+                ArtworkRevision provides artworkRevision
+            ) {
                 Column(Modifier.fillMaxSize()) {
                     when {
                         showPlayer -> PlayerScreen(player, { showPlayer = false }, actions, visualState, visualActions, projectMContent)
@@ -297,7 +301,7 @@ fun VoltikApp(
                     .heightIn(min = 52.dp).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(artist, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(artist, Modifier.weight(1f), color = Accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("›", color = Accent)
             }
         }
@@ -517,7 +521,7 @@ private fun MiniPlayer(player: UiPlayer, album: UiAlbum?, open: () -> Unit, acti
     ) {
         Cover(album?.title ?: player.title, Modifier.size(if (wide) 36.dp else 40.dp), album, actions.loadArtwork)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(player.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(player.title, color = Accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(player.artist, color = Secondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (wide) {

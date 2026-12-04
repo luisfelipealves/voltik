@@ -91,29 +91,73 @@ class MusicLibrary(context: Context) {
         catch (_: SecurityException) { }
     }
 
-    /** Read the first embedded image in an album; run on Dispatchers.IO.
-     * Callers should cache decoded, downsampled thumbnails by album ID.
-     * A missing/broken image on one track must not hide images on later tracks. */
-    fun readEmbeddedArtwork(uris: List<Uri>): ByteArray? {
-        return firstValidArtwork(uris, 8 * 1024 * 1024) { uri ->
+    /** Prefer artwork tagged on a track, then look for a common cover filename in its folder. */
+    fun readAlbumArtwork(uris: List<Uri>, folderId: String?): ByteArray? {
+        return readEmbeddedArtwork(uris) ?: readFolderArtwork(uris.firstOrNull(), folderId)
+    }
+
+    private fun readEmbeddedArtwork(uris: List<Uri>): ByteArray? {
+        return firstValidArtwork(uris, MaxArtworkBytes) { uri ->
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(app, uri)
-                val data = retriever.embeddedPicture
-                if (data == null || data.isEmpty() || data.size > 8 * 1024 * 1024) null
-                else {
-                    // Validate headers without allocating the decoded bitmap, so
-                    // a corrupt first cover does not hide a valid later cover.
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(data, 0, data.size, options)
-                    if (options.outWidth > 0 && options.outHeight > 0) data else null
-                }
+                retriever.embeddedPicture?.takeIf(::isValidArtwork)
             } catch (_: Exception) {
                 null
             } finally {
                 try { retriever.release() } catch (_: Exception) { }
             }
         }
+    }
+
+    private fun readFolderArtwork(track: Uri?, folderId: String?): ByteArray? {
+        val authority = track?.authority ?: return null
+        val prefix = "$authority:"
+        val parent = folderId?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix) ?: return null
+        val document = DocumentsContract.Document.COLUMN_DOCUMENT_ID
+        val displayName = DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(track, parent)
+        val covers = listOf("cover", "folder", "front", "album", "albumart", "capa")
+        return try {
+            val candidates = resolver.query(children, arrayOf(document, displayName), null, null, null)?.use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1)?.lowercase(Locale.ROOT) ?: continue
+                        val extension = name.substringAfterLast('.', "")
+                        val rank = covers.indexOf(name.substringBeforeLast('.'))
+                        if (rank >= 0 && extension in CoverExtensions) add(rank to id)
+                    }
+                }
+            }.orEmpty()
+            firstValidArtwork(candidates.sortedBy { it.first }, MaxArtworkBytes) { (_, id) ->
+                val uri = DocumentsContract.buildDocumentUriUsingTree(track, id)
+                try {
+                    resolver.openInputStream(uri)?.use { stream ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            if (output.size() + count > MaxArtworkBytes) return@use null
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray().takeIf(::isValidArtwork)
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isValidArtwork(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || bytes.size > MaxArtworkBytes) return false
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        return options.outWidth > 0 && options.outHeight > 0
     }
 
     /** null discards the user override and returns to metadata-based detection. */
@@ -245,6 +289,8 @@ class MusicLibrary(context: Context) {
     private fun stableId(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     companion object {
+        private const val MaxArtworkBytes = 16 * 1024 * 1024
+        private val CoverExtensions = setOf("jpg", "jpeg", "png", "webp")
         const val UNKNOWN_ARTIST = "Artista desconhecido"
         const val UNKNOWN_ALBUM = "Álbum desconhecido"
     }

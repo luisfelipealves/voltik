@@ -1,6 +1,8 @@
 package com.voltik.player
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -107,7 +109,15 @@ class PlaybackService : MediaSessionService() {
                 }
             })
         }
-        session = MediaSession.Builder(this, player).build()
+        val openPlayer = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).apply {
+                action = MainActivity.ACTION_OPEN_PLAYER
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        session = MediaSession.Builder(this, player).setSessionActivity(openPlayer).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

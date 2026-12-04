@@ -1,8 +1,11 @@
 package com.voltik.player.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -21,6 +24,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 
 /** Preset importado; ID opaco e nome fornecidos por MilkdropManager. */
 data class VisualPreset(val id: String, val name: String)
@@ -56,12 +60,24 @@ fun VisualPicker(state: VisualUiState, actions: VisualUiActions, onOpenChange: (
         Text(if (state.activePresetId == null) "Visual: Voltik" else "Visual: ${current ?: "preset importado"}", maxLines = 1)
     }
     if (open) {
+        val wide = Landscape.current
         AlertDialog(
+            modifier = if (wide) Modifier.widthIn(max = 640.dp).fillMaxWidth(.9f) else Modifier,
+            properties = DialogProperties(usePlatformDefaultWidth = !wide),
             onDismissRequest = { open = false },
             title = { Text("Visualização") },
             text = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                val importControls: @Composable () -> Unit = {
                     Text("A compatibilidade dos arquivos .milk é experimental; alguns podem não funcionar ou aparecer com tela preta.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(enabled = !state.busy, onClick = { open = false; actions.importPreset() }) {
+                        Text("Importar arquivo .milk")
+                    }
+                    if (state.busy) CircularProgressIndicator()
+                    if (!state.message.isNullOrBlank()) {
+                        Text(state.message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                val choosePreset: @Composable () -> Unit = {
                     TextButton(onClick = { actions.chooseVoltik(); open = false }) {
                         Text(if (state.activePresetId == null) "✓ Órbita Voltik" else "Órbita Voltik")
                     }
@@ -70,9 +86,17 @@ fun VisualPicker(state: VisualUiState, actions: VisualUiActions, onOpenChange: (
                             Text(if (state.activePresetId == preset.id) "✓ ${preset.name}" else preset.name, maxLines = 2)
                         }
                     }
-                    TextButton(enabled = !state.busy, onClick = { open = false; actions.importPreset() }) { Text("Importar arquivo .milk") }
-                    if (state.busy) CircularProgressIndicator()
-                    if (!state.message.isNullOrBlank()) Text(state.message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
+                }
+                if (wide) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.weight(1f).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) { choosePreset() }
+                        Column(Modifier.weight(1f).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) { importControls() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        choosePreset()
+                        importControls()
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { open = false }) { Text("Fechar") } }

@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private var playbackMessage by mutableStateOf<String?>(null)
     private var scanJob: Job? = null
     private var tickJob: Job? = null
+    private var artworkRevision by mutableStateOf(System.nanoTime())
     private var cacheJob: Job? = null
     private var startupCacheLoaded = false
     private val scanMutex = Mutex()
@@ -169,8 +170,8 @@ class MainActivity : ComponentActivity() {
                         getSharedPreferences("voltik_settings", MODE_PRIVATE).edit().putBoolean("keep_awake", enabled).apply()
                         applyKeepAwake()
                     },
-                    loadArtwork = { uris ->
-                        withContext(Dispatchers.IO) { library.readEmbeddedArtwork(uris.map(Uri::parse)) }
+                    loadArtwork = { album ->
+                        library.readAlbumArtwork(album.songs.map { Uri.parse(it.uri) }, album.folderId)
                     }
                 ),
                 visualState = visual,
@@ -180,7 +181,8 @@ class MainActivity : ComponentActivity() {
                     choosePreset = milkdrop::choosePreset
                 ),
                 projectMContent = projectMContent,
-                openPlayerRequest = openPlayerRequest
+                openPlayerRequest = openPlayerRequest,
+                artworkRevision = artworkRevision
             )
         }
     }
@@ -272,7 +274,7 @@ class MainActivity : ComponentActivity() {
     private fun toUiAlbum(album: MusicLibrary.Album): UiAlbum =
         UiAlbum(album.id, album.title, album.artist, album.songs.map { song ->
             UiSong(song.uri.toString(), song.title, song.artist, song.durationMs)
-        }, album.isCompilation)
+        }, album.isCompilation, album.songs.firstOrNull()?.folderId)
 
     private fun refresh() {
         startupCacheLoaded = true
@@ -301,6 +303,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 albums = result.albums.map(::toUiAlbum)
+                artworkRevision = System.nanoTime()
                 message = if (result.inaccessibleFolders.isNotEmpty())
                     "Não foi possível acessar ${result.inaccessibleFolders.size} pasta(s). Remova e adicione novamente nas configurações."
                 else if (result.songs.isEmpty()) "Nenhum arquivo MP3 encontrado nas pastas selecionadas." else null
@@ -344,7 +347,8 @@ class MainActivity : ComponentActivity() {
                 p.playbackState != Player.STATE_ENDED && p.playbackState != Player.STATE_IDLE,
             shuffle = p.shuffleModeEnabled,
             repeatMode = p.repeatMode,
-            audioLevel = if (p.isPlaying) PlaybackAudioLevel.value else 0f
+            audioLevel = if (p.isPlaying) PlaybackAudioLevel.value else 0f,
+            trackUri = p.currentMediaItem?.mediaId
         )
     }
 

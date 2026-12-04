@@ -1,13 +1,19 @@
 package com.voltik.player
 
-import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.voltik.player.ui.UiActions
 import com.voltik.player.ui.UiAlbum
@@ -27,9 +33,8 @@ class VoltikLandscapeTest {
     private val actions = UiActions({}, {}, {}, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}, {}, {})
 
     @Test fun wideAlbumKeepsCoverBesideTrackListAndPlayerBesideVisual() {
-        val wide = Configuration().apply { screenWidthDp = 800; screenHeightDp = 360; orientation = Configuration.ORIENTATION_LANDSCAPE }
         compose.setContent {
-            CompositionLocalProvider(LocalConfiguration provides wide) {
+            LandscapeViewport {
                 VoltikApp(listOf(album), listOf(UiFolder("folder", "Music")), UiPlayer(title = "Track", artist = "Artist"), false, false, null, actions)
             }
         }
@@ -45,14 +50,24 @@ class VoltikLandscapeTest {
     }
 
     @Test fun wideSettingsKeepsFoldersAndScreenOptionVisible() {
-        val wide = Configuration().apply { screenWidthDp = 800; screenHeightDp = 360; orientation = Configuration.ORIENTATION_LANDSCAPE }
         compose.setContent {
-            CompositionLocalProvider(LocalConfiguration provides wide) {
+            LandscapeViewport {
                 VoltikApp(listOf(album), listOf(UiFolder("folder", "Music")), UiPlayer(), false, false, null, actions)
             }
         }
-        compose.onNodeWithTag("settings-button").performClick()
+        compose.onNodeWithTag("settings-button").performScrollTo().performClick()
         compose.onNodeWithTag("landscape-settings-folders").assertIsDisplayed()
         compose.onNodeWithTag("landscape-settings-options").assertIsDisplayed()
+    }
+}
+
+@Composable
+private fun LandscapeViewport(content: @Composable () -> Unit) {
+    BoxWithConstraints {
+        val deviceDensity = LocalDensity.current
+        val scale = minOf(maxWidth / 800.dp, maxHeight / 400.dp)
+        CompositionLocalProvider(LocalDensity provides Density(deviceDensity.density * scale, deviceDensity.fontScale)) {
+            Box(Modifier.size(800.dp, 400.dp)) { content() }
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.voltik.player
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,7 +22,7 @@ class VoltikRotationInstrumentedTest {
             compose.onNodeWithTag("settings-button").performClick()
             device.setOrientationLeft()
             compose.waitUntil(10_000) {
-                compose.onNodeWithTag("landscape-settings-options").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithTag("landscape-settings-options").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("landscape-settings-folders").assertIsDisplayed()
             compose.onNodeWithTag("landscape-settings-options").assertIsDisplayed()

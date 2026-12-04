@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -120,7 +121,7 @@ class SafPlaybackFocusInstrumentedTest {
             val mediaNotification = (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .activeNotifications.first { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Voltik SAF song" }
             mediaNotification.notification.contentIntent.send()
-            compose.waitUntil(10_000) { compose.onNodeWithTag("player-screen").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("player-screen").fetchSemanticsNodes().isNotEmpty() }
             verifyFocusReleasedAfterError(servicePlayer.get()!!, song.uri)
         } finally { instrumentation.runOnMainSync { controller.close() } }
     }
